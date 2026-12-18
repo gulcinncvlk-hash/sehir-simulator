@@ -1,0 +1,68 @@
+// Backend ile konuşan tek dosya. VITE_API_URL boşsa aynı adres (/api) kullanılır.
+const TABAN = (import.meta.env.VITE_API_URL || '') + '/api'
+
+async function istek(yol, { method = 'GET', govde } = {}) {
+  const yanit = await fetch(TABAN + yol, {
+    method,
+    headers: govde ? { 'Content-Type': 'application/json' } : undefined,
+    body: govde ? JSON.stringify(govde) : undefined,
+  })
+  if (!yanit.ok) {
+    let mesaj = `${yanit.status} ${yanit.statusText}`
+    try {
+      const j = await yanit.json()
+      if (j.detail) mesaj = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
+    } catch (e) { /* gövde JSON değil */ }
+    throw new Error(mesaj)
+  }
+  return yanit
+}
+
+const json = (yol, secenek) => istek(yol, secenek).then((r) => r.json())
+const post = (yol, govde) => json(yol, { method: 'POST', govde })
+
+export const api = {
+  saglik: () => json('/saglik'),
+  bilgi: () => json('/bilgi'),
+  yollar: () => json('/yollar'),
+  mahalleler: () => json('/mahalleler'),
+  senaryo: (kapali, saat) => post('/senaryo', { kapali, saat }),
+  yolAra: (ad) => post('/yol-ara', { ad }),
+  enYakinYol: (lat, lon) => post('/en-yakin-yol', { lat, lon }),
+  kesisenYollar: (ad) => post('/kesisen-yollar', { ad }),
+  yolBolumu: (ad, bas, bit) => post('/yol-bolumu', { ad, bas, bit }),
+  yolBolumuNokta: (bas, bit) => post('/yol-bolumu-nokta', { bas, bit }),
+  alanKapat: (lat, lon, yaricapM) => post('/alan-kapat', { lat, lon, yaricap_m: yaricapM }),
+  tahliye: (lat, lon, kapali, saat) => post('/tahliye', { lat, lon, kapali, saat }),
+  saatlik: (kapali, saat) => post('/saatlik', { kapali, saat }),
+  kritik: (adet) => json(`/kritik-yollar?adet=${adet}`),
+  simulasyon: (oranlar, tekrar, saat) => post('/simulasyon', { oranlar, tekrar, saat }),
+  toplanma: (kapali, saat) => post('/planlama/toplanma-kapasitesi', { kapali, saat }),
+  yataklar: () => json('/planlama/hastane-yataklari'),
+  yataklariKaydet: (satirlar) => json('/planlama/hastane-yataklari', { method: 'PUT', govde: satirlar }),
+  hastane: (g) => post('/planlama/hastane-kapasitesi', g),
+  riskler: () => json('/planlama/afet-riskleri'),
+  afet: (g) => post('/planlama/afet', g),
+  yerOneri: (g) => post('/planlama/yer-oneri', g),
+  canliDurum: () => json('/canli-trafik'),
+  canliYenile: () => post('/canli-trafik/yenile', {}),
+  senaryolar: () => json('/senaryolar'),
+  senaryoKaydet: (g) => post('/senaryolar', g),
+  senaryoAc: (kimlik) => json(`/senaryolar/${encodeURIComponent(kimlik)}`),
+  senaryoSil: (kimlik) => json(`/senaryolar/${encodeURIComponent(kimlik)}`, { method: 'DELETE' }),
+  toplanmaAlanlari: () => json('/planlama/toplanma-alanlari'),
+  toplanmaAlanlariKaydet: (satirlar) => json('/planlama/toplanma-alanlari', { method: 'PUT', govde: satirlar }),
+  rapor: async (govde) => (await istek('/rapor', { method: 'POST', govde })).blob(),
+}
+
+// Adres arama: OpenStreetMap Nominatim (yalnızca ilçe kutusu içinde, en fazla 5 sonuç)
+export async function adresAra(metin, merkez) {
+  const [lat, lon] = merkez
+  const kutu = [lon - 0.06, lat + 0.05, lon + 0.06, lat - 0.05].join(',')
+  const url = 'https://nominatim.openstreetmap.org/search?' + new URLSearchParams({
+    q: metin, format: 'json', limit: '5', viewbox: kutu, bounded: '1', 'accept-language': 'tr',
+  })
+  const r = await fetch(url)
+  if (!r.ok) throw new Error('Adres araması şu an yapılamıyor.')
+  return (await r.json()).map((x) => ({ ad: x.display_name, lat: Number(x.lat), lng: Number(x.lon) }))
+}
